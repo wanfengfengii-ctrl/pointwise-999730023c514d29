@@ -15,6 +15,7 @@ from lending.grants import grant_credit
 from lending.recall import recall_credit
 from lending.receipts import read_loan_status, require_grant_receipt
 from release.archive import read_record
+from release.backup import install_backup_commit, install_backup_stage, read_backup_record, request_backup
 from release.publication import issue_release
 from review_desk.admission import admit_segment
 from review_desk.claims import claim_credit
@@ -85,6 +86,12 @@ CREATE TABLE IF NOT EXISTS revisions (
 CREATE TABLE IF NOT EXISTS archive (
     session_id TEXT NOT NULL REFERENCES sessions, kind TEXT NOT NULL CHECK (kind IN ('release','handover')),
     record_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (session_id, kind, record_id)
+);
+CREATE TABLE IF NOT EXISTS backup_requests (
+    session_id TEXT NOT NULL REFERENCES sessions, release_id TEXT NOT NULL, selections TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('staged','issued','rejected')), record TEXT,
+    delivered INTEGER NOT NULL DEFAULT 0 CHECK (delivered IN (0,1)),
+    PRIMARY KEY (session_id, release_id)
 );
 '''
 
@@ -237,14 +244,44 @@ class DeskService:
         require_station(db, session_id, role='main')
         return read_record(db, session_id, kind, record_id)
 
+    def issue_backup(self, db, session_id, release_id, selections):
+        def stage(request):
+            policy = asdict(load_session(db, session_id))
+            return self._optional_peer('_backup-stage', {'policy': policy, 'request': request})
+
+        def get_secondary():
+            result = self._optional_peer('_observe', {'session_id': session_id})
+            return DeskSnapshot(**result['desk']) if result is not None else None
+
+        def deliver(request):
+            policy = asdict(load_session(db, session_id))
+            return self._optional_peer('_backup-commit', {'policy': policy, 'request': request})
+
+        return request_backup(db, session_id, release_id, selections, stage, get_secondary, deliver)
+
+    def read_backup(self, db, session_id, release_id):
+        text_value(release_id, 'release_id')
+        require_station(db, session_id)
+        return read_backup_record(db, session_id, release_id)
+
+    def stage_backup(self, db, policy, request):
+        opened = open_session(db, self.role, **policy)
+        return install_backup_stage(db, opened.session_id, request)
+
+    def commit_backup(self, db, policy, request):
+        opened = open_session(db, self.role, **policy)
+        return install_backup_commit(db, opened.session_id, request)
+
     def dispatch(self, db, operation, payload):
         shared = {'admit': admit_segment, 'correct': submit_correction, 'manifest': self.manifest,
-                  'status': self.status}
+                  'status': self.status, 'read-backup': self.read_backup}
         main = {'open': self.open, 'ingest': self.ingest, 'grant': self.grant, 'recall': self.recall,
-                'issue': self.issue, 'close': self.close, 'read': self.read}
+                'issue': self.issue, 'close': self.close, 'read': self.read,
+                'issue-backup': self.issue_backup}
         secondary = {'claim': claim_credit, '_open': self.install_open, '_manifest': self.install_segments,
                      '_grant': self.install_grant, '_close-loan': self.settle, '_observe': self.observe,
-                     '_freeze': self.freeze}
+                     '_freeze': self.freeze, '_backup-stage': self.stage_backup,
+                     '_backup-commit': self.commit_backup}
         operations = shared | (main if self.role == 'main' else secondary)
         handler = operations.get(operation)
         if handler is None:

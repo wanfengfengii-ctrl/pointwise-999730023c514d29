@@ -1,5 +1,6 @@
 from lending.receipts import list_loan_statuses
 from release.archive import find_record, list_publications
+from release.backup import session_has_unfinished_backup
 from release.handover import build_handover, store_handover
 from review_desk.worklog import read_desk_snapshot
 from session.opening import load_session
@@ -41,6 +42,8 @@ def close_session(db, session_id, handover_id, get_frozen_secondary):
         row = session_row(db, session_id)
         if row['closing_id'] is None:
             require_open_session(db, session_id)
+            if session_has_unfinished_backup(db, session_id):
+                return _pending(session_id, handover_id, 'backup_pending', [])
             unresolved = [loan.grant_id for loan in list_loan_statuses(db, session_id) if loan.state != 'confirmed']
             if unresolved:
                 return _pending(session_id, handover_id, 'unresolved_grants', unresolved)
