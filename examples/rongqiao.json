@@ -1,0 +1,14 @@
+{
+  "opening": {
+    "session_id": "rongqiao", "main": "M", "secondary": "S",
+    "main_credit": 4, "secondary_credit": 0, "rules": {"window_ms": 900}
+  },
+  "batch_id": "morning",
+  "transcript": [
+    {"source_id": "S1", "start_ms": 0, "end_ms": 300, "text": "欢迎"},
+    {"source_id": "S2", "start_ms": 300, "end_ms": 800, "text": "来到榕桥。"},
+    {"source_id": "S3", "start_ms": 900, "end_ms": 1300, "text": "接下来"},
+    {"source_id": "S4", "start_ms": 1450, "end_ms": 1950, "text": "请看河岸。"},
+    {"source_id": "S5", "start_ms": 1950, "end_ms": 2200, "text": "志愿者已到。"}
+  ]
+}
